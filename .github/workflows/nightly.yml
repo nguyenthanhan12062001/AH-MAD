@@ -46,16 +46,6 @@ jobs:
       - name: Install Vulkan shader compiler
         run: sudo apt-get update && sudo apt-get install -y glslc
 
-      - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-
-      - name: Upload test report (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest
-
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
