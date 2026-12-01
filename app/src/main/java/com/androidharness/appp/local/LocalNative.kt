@@ -8,9 +8,10 @@ object LocalNative {
     val isAvailable: Boolean = com.androidharness.appp.BuildConfig.HAS_NATIVE
 
     init {
-        if (!isAvailable) return@init
-        System.loadLibrary("harness_local")
-        if (android.os.Process.is64Bit()) check(loadBackend("libggml-cpu.so")) { "CPU inference backend could not load." }
+        if (isAvailable) {
+            System.loadLibrary("harness_local")
+            if (android.os.Process.is64Bit()) check(loadBackend("libggml-cpu.so")) { "CPU inference backend could not load." }
+        }
     }
     external fun loadBackend(path: String): Boolean
     external fun gpuDevice(): String
