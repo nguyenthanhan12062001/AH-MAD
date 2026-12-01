@@ -47,7 +47,7 @@ class MadsAgentEngineExecutor(
     fun executor(): suspend (MadsAssignment) -> MadsAgentResult = { assignment -> execute(assignment) }
 
     /** Tool activity keeps the real agent identity (PM / worker) instead of a generic label. */
-    private suspend fun forward(event: AgentEvent) = when (event) {
+    private suspend fun forward(event: AgentEvent, assignment: MadsAssignment) = when (event) {
         is AgentEvent.ToolStarted -> eventSink(event.copy(actor = assignment.agent.displayName))
         is AgentEvent.ToolFinished -> eventSink(event.copy(actor = assignment.agent.displayName))
         else -> eventSink(event)
@@ -105,7 +105,7 @@ class MadsAgentEngineExecutor(
                 subagentRuns = subagentRuns,
                 repoMapEnabled = repoMapEnabled,
             ).collect { event ->
-                forward(event)
+                forward(event, assignment)
                 when (event) {
                     is AgentEvent.Text -> streamed.append(event.delta)
                     is AgentEvent.AssistantCommitted -> finalAnswer = event.message.text
