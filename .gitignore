@@ -65,3 +65,4 @@ id_ed25519
 # --- Backend dependencies / local logs ---
 node_modules/
 *.log
+antigem/
