@@ -270,6 +270,7 @@ private fun ChatScreenContent(
     val madsActivityUi = if (madsSession != null && madsSession == state.sessionId) {
         com.androidharness.appp.ui.chat.components.MadsAgentActivityPresentation.uiState(
             madsActivities, madsEvents.toList(),
+            workspaceDisplayPath = state.sessionId?.let { viewModel.container.workspace.forSession(it).displayPath },
         )
     } else null
     val globalSettings by viewModel.container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -2249,11 +2250,11 @@ private fun ChatScreenContent(
                                                         onFork = { viewModel.requestFork(message) { onNavigateToSession(it) } },
                                                         onUndo = null,
                                                         details = {
-                                                            message.generation.model?.let { model ->
+                                                            com.androidharness.appp.core.ChatExperience.answerIdentity(message)?.let { label ->
                                                                 Text(
                                                                     uiContext.getString(
                                                                         R.string.chat_answered_by,
-                                                                        com.androidharness.appp.core.ChatExperience.modelLabel(model) ?: model,
+                                                                        label,
                                                                     ),
                                                                     style = MaterialTheme.typography.labelSmall,
                                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2376,11 +2377,11 @@ private fun ChatScreenContent(
                                                         onUndo = if (canRewind) ({ message.turnId?.let { confirmRewindTurn = it } }) else null,
                                                         details = {
                                                             Column {
-                                                                message.generation.model?.let { model ->
+                                                                com.androidharness.appp.core.ChatExperience.answerIdentity(message)?.let { label ->
                                                                     Text(
                                                                         uiContext.getString(
                                                                             R.string.chat_answered_by,
-                                                                            com.androidharness.appp.core.ChatExperience.modelLabel(model) ?: model,
+                                                                            label,
                                                                         ),
                                                                         style = MaterialTheme.typography.labelSmall,
                                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

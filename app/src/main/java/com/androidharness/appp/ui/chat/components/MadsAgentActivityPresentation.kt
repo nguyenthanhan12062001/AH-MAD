@@ -10,6 +10,7 @@ object MadsAgentActivityPresentation {
     fun uiState(
         activities: Map<MadsAgentId, MadsAgentActivity>,
         events: List<MadsAgentEvent>,
+        workspaceDisplayPath: String? = null,
     ): MadsAgentActivityUi? {
         if (activities.isEmpty() && events.isEmpty()) return null
 
@@ -37,7 +38,8 @@ object MadsAgentActivityPresentation {
         val agents = MadsAgentId.all.map { id ->
             val activity = activities[id]
             val ownEvents = events.filter { it.belongsTo(id) }
-            val result = ownEvents.filterIsInstance<MadsAgentEvent.ResultReturned>().lastOrNull()?.result
+            val agentResults = ownEvents.filterIsInstance<MadsAgentEvent.ResultReturned>().map { it.result }
+            val result = agentResults.lastOrNull()
             MadsAgentUi(
                 id = id,
                 displayName = id.displayName,
@@ -49,8 +51,15 @@ object MadsAgentActivityPresentation {
                 resultForPm = result?.summaryForPm?.take(800),
                 resultStatus = result?.status?.name,
                 isReviewer = id == MadsAgentId.CODE_REVIEWER,
+                model = agentResults.lastOrNull { it.model.isNotBlank() }?.model.orEmpty(),
+                inputTokens = agentResults.sumOf { it.usage?.inputTokens?.toLong() ?: 0L },
+                outputTokens = agentResults.sumOf { it.usage?.outputTokens?.toLong() ?: 0L },
+                modelCalls = agentResults.size,
             )
         }
+
+        val totalInputTokens = agents.sumOf { it.inputTokens }
+        val totalOutputTokens = agents.sumOf { it.outputTokens }
 
         val running = agents.count { it.status == MadsActivityStatus.RUNNING }
         val queued = agents.count { it.status == MadsActivityStatus.QUEUED }
@@ -78,6 +87,9 @@ object MadsAgentActivityPresentation {
                     "$completed completed · $failed failed · $waiting waiting",
                 reviewerStatus = reviewer?.resultStatus ?: reviewer?.status?.name,
                 revisionRequested = revisionRequested,
+                workspaceDisplayPath = workspaceDisplayPath,
+                totalInputTokens = totalInputTokens,
+                totalOutputTokens = totalOutputTokens,
             ),
         )
     }
@@ -97,7 +109,10 @@ object MadsAgentActivityPresentation {
         when (val action = event.message.action) {
             is com.androidharness.appp.agent.mads.MadsAgentAction.CallAgent -> action.request
             is com.androidharness.appp.agent.mads.MadsAgentAction.ConsultAgent -> action.question
-            is com.androidharness.appp.agent.mads.MadsAgentAction.HandoffAgent -> "${action.task}\n${action.contextSummary}"
+            is com.androidharness.appp.agent.mads.MadsAgentAction.HandoffAgent ->
+                "${action.task}\n${action.contextSummary}" +
+                    (action.status.takeIf { it.isNotBlank() }?.let { "\nstatus: $it" } ?: "") +
+                    (action.artifacts.takeIf { it.isNotEmpty() }?.let { "\nfiles: ${it.take(8).joinToString()}" } ?: "")
             is com.androidharness.appp.agent.mads.MadsAgentAction.RequestRevision -> "${action.reason}\n${action.requiredChanges}"
             is com.androidharness.appp.agent.mads.MadsAgentAction.GetAgentStatus -> action.target?.displayName ?: "all"
         }
@@ -120,6 +135,12 @@ data class MadsAgentUi(
     val resultForPm: String?,
     val resultStatus: String?,
     val isReviewer: Boolean,
+    /** Real model this agent ran on; empty when it has not produced a result. */
+    val model: String = "",
+    /** Per-agent attribution, counted once per returned result. */
+    val inputTokens: Long = 0,
+    val outputTokens: Long = 0,
+    val modelCalls: Int = 0,
 )
 
 data class MadsCommunicationUi(
@@ -140,4 +161,8 @@ data class MadsOverallProgressUi(
     val summary: String,
     val reviewerStatus: String?,
     val revisionRequested: Boolean,
+    val workspaceDisplayPath: String? = null,
+    /** Sum of per-agent usage, counted once per result; PM only synthesizes. */
+    val totalInputTokens: Long = 0,
+    val totalOutputTokens: Long = 0,
 )

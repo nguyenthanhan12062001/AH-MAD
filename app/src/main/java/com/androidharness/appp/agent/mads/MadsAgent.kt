@@ -205,6 +205,10 @@ sealed interface MadsAgentAction {
         override val taskId: String? = null,
         val task: String,
         val contextSummary: String,
+        /** Real files produced so far; no re-derivation needed by the receiver. */
+        val artifacts: List<String> = emptyList(),
+        /** Sender's current result status; never a silent PASS. */
+        val status: String = "",
     ) : MadsAgentAction { override val actionName: String get() = "handoff_agent" }
 
     data class RequestRevision(

@@ -27,6 +27,14 @@ internal fun MadsAgentActivityPanel(state: MadsAgentActivityUi?, modifier: Modif
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Multi-Agent (AH-MADS)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            state.overall.workspaceDisplayPath?.takeIf { it.isNotBlank() }?.let { path ->
+                Text(
+                    "Workspace: $path",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+            }
             Text(
                 state.overall.summary,
                 style = MaterialTheme.typography.bodySmall,
@@ -35,6 +43,11 @@ internal fun MadsAgentActivityPanel(state: MadsAgentActivityUi?, modifier: Modif
             state.overall.reviewerStatus?.let { Text("Reviewer: $it", style = MaterialTheme.typography.labelMedium) }
             if (state.overall.revisionRequested) {
                 Text("request_revision: Reviewer -> Developer", style = MaterialTheme.typography.labelMedium)
+            }
+
+            if (state.overall.totalInputTokens > 0 || state.overall.totalOutputTokens > 0) {
+                Text("Total tokens in=${state.overall.totalInputTokens} out=${state.overall.totalOutputTokens}",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             state.agents.forEach { agent ->
@@ -57,6 +70,14 @@ internal fun MadsAgentActivityPanel(state: MadsAgentActivityUi?, modifier: Modif
                     }
                     agent.resultForPm?.takeIf { it.isNotBlank() }?.let {
                         Text("Result -> PM: $it", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                    // Per-agent attribution: real model + usage, counted once per result.
+                    if (agent.model.isNotBlank()) {
+                        Text("model=${agent.model}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (agent.inputTokens > 0 || agent.outputTokens > 0) {
+                        Text("tokens in=${agent.inputTokens} out=${agent.outputTokens} · calls=${agent.modelCalls}",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

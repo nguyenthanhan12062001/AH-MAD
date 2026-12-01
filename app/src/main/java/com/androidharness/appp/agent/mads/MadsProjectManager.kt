@@ -295,7 +295,13 @@ class MadsProjectManager(
         execution: MadsPmExecutionResult,
         pmExecutor: suspend (MadsAssignment) -> MadsAgentResult,
     ): MadsPmExecutionResult {
-        val brief = MadsContextOptimizer.pmSynthesisBrief(request.text, execution.results, execution.verdict)
+        val brief = MadsContextOptimizer.pmSynthesisBrief(
+            request.text,
+            execution.results,
+            execution.verdict,
+            status = execution.status.name,
+            stoppedReason = execution.stoppedReason,
+        )
         val assignment = MadsAssignment(
             id = "${execution.plan.taskId}-synthesis",
             assignedBy = MadsAgentId.PROJECT_MANAGER,
@@ -304,7 +310,7 @@ class MadsProjectManager(
             title = "Final answer",
             instructions = brief,
             permissionMode = request.permissionMode,
-            agentMode = AgentMode.PLAN,
+            agentMode = AgentMode.ACT,
             modelBinding = orchestrator.registry.require(MadsAgentId.PROJECT_MANAGER).modelBinding,
         )
         val answer = try {
@@ -314,8 +320,17 @@ class MadsProjectManager(
         } catch (t: Throwable) {
             null
         }
-        val text = answer?.output?.takeIf { it.isNotBlank() && answer.status != MadsAgentResultStatus.FAILED }
-        return if (text != null) execution.copy(summaryForUser = text) else execution
+        val pm = answer?.takeIf { it.output.isNotBlank() && it.status != MadsAgentResultStatus.FAILED }
+        return if (pm != null) execution.copy(
+            summaryForUser = pm.output,
+            finalAgent = pm.agent,
+            finalModel = pm.model,
+        ) else {
+            // PM could not produce the final answer; keep the deterministic PM
+            // report and never hide why work stopped or which agents failed.
+            val stopped = execution.stoppedReason?.let { "\nStopped: $it" }.orEmpty()
+            execution.copy(summaryForUser = execution.summaryForUser.trim() + stopped)
+        }
     }
 
     /** PM decides when Reviewer is needed; not every request gets Reviewer. */
@@ -329,7 +344,6 @@ class MadsProjectManager(
             reason = verdict.reasons.joinToString("\n"),
             requiredChanges = verdict.requiredChanges.joinToString("\n"),
         )
-        orchestrator.budget.recordRevisionRound()
         return message
     }
 
@@ -542,6 +556,8 @@ data class MadsPmExecutionResult(
     val lightweight: Boolean = false,
     val stoppedReason: String? = null,
     val verdict: MadsReviewVerdict? = null,
+    val finalAgent: MadsAgentId? = null,
+    val finalModel: String = "",
 ) {
     companion object {
         fun from(

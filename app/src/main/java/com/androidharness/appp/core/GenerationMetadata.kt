@@ -53,6 +53,8 @@ data class GenerationMetadata(
     val execution: List<com.androidharness.appp.data.env.ExecutionReceipt> = emptyList(),
     /** Catalog id of the model that produced this answer, for provenance. */
     val model: String? = null,
+    /** Agent identity that produced this answer (AH-MADS PM/worker), when available. */
+    val agent: String? = null,
     /** Short next-question chips offered under the answer. */
     val followUps: List<String> = emptyList(),
     val research: ResearchReceipt? = null,

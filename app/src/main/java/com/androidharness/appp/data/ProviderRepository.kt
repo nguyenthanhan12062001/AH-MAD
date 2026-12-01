@@ -118,6 +118,8 @@ class ProviderRepository(
         catalogRefreshLocks.getOrPut(providerId) { Mutex() }.withLock {
             val provider = current().firstOrNull { it.id == providerId } ?: return@withLock "Provider unavailable"
             if (com.androidharness.appp.local.LocalModelCatalog.isLocal(providerId)) return@withLock null
+            // The auto router has no /models endpoint; its run resolves a real provider.
+            if (com.androidharness.appp.llm.FreePresets.isAutoRouter(provider)) return@withLock null
             val connection = provider.copy(name = "", model = "", enabled = true)
             val now = System.nanoTime()
             if (automatic && automaticCatalogChecks[connection]?.let { now - it < 300_000_000_000L } == true)

@@ -168,9 +168,9 @@ sealed interface AgentEvent {
     data object CodeDraftsCleared : AgentEvent
     /** A live preview that turned out not to be a separate call (a streamed file block now filled into one). */
     data class CodeDraftRemoved(val id: String) : AgentEvent
-    data class ToolStarted(val call: ToolCallData) : AgentEvent
+    data class ToolStarted(val call: ToolCallData, val actor: String = "") : AgentEvent
     data class PackageProgress(val callId: String, val status: com.androidharness.appp.data.env.PackageInstallStatus) : AgentEvent
-    data class ToolFinished(val callId: String, val result: ToolResult) : AgentEvent
+    data class ToolFinished(val callId: String, val result: ToolResult, val actor: String = "") : AgentEvent
     data class ApprovalNeeded(val request: ApprovalRequest) : AgentEvent
     data class QuestionNeeded(val request: QuestionRequest) : AgentEvent
     data class EnvironmentNeeded(val request: EnvironmentRequest) : AgentEvent

@@ -43,6 +43,7 @@ internal fun ProviderListCard(
     selectionMode: Boolean = false, selected: Boolean = false,
     onToggleSelection: () -> Unit = {}, onLongPress: () -> Unit = {},
     onControls: (() -> Unit)? = null,
+    onTest: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -95,6 +96,7 @@ internal fun ProviderListCard(
                         DropdownMenuItem(text = { Text(stringResource(R.string.settings_action_move_up)) }, enabled = canMoveUp, onClick = { menu = false; onMove(-1) })
                         DropdownMenuItem(text = { Text(stringResource(R.string.settings_action_move_down)) }, enabled = canMoveDown, onClick = { menu = false; onMove(1) })
                         onControls?.let { controls -> DropdownMenuItem(text = { Text(stringResource(R.string.provider_controls_title)) }, onClick = { menu = false; controls() }) }
+                        onTest?.let { test -> DropdownMenuItem(text = { Text("Test connection") }, onClick = { menu = false; test() }) }
                         if (editable) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.settings_action_edit)) }, onClick = { menu = false; onEdit() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.settings_action_delete), color = scheme.error) }, onClick = { menu = false; onDelete() })

@@ -26,10 +26,17 @@ import com.androidharness.appp.R
 import com.androidharness.appp.data.AppSettings
 import com.androidharness.appp.llm.ProviderConfig
 import com.androidharness.appp.llm.effectiveApiKey
+import com.androidharness.appp.llm.FreePreset
+import com.androidharness.appp.llm.FreePresets
+import com.androidharness.appp.llm.ModelCatalog
+import com.androidharness.appp.llm.QuotaGroups
 import com.androidharness.appp.ui.chat.components.ModelPickerSheet
 import com.androidharness.appp.ui.common.AppHeader
 import com.androidharness.appp.ui.common.ProviderMark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.androidharness.appp.ui.common.FilledTonalButton
 import com.androidharness.appp.ui.common.TextButton
 
@@ -54,11 +61,54 @@ fun ProvidersScreen(
     var showControls by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var showAllModels by remember { mutableStateOf(false) }
+    var presetToAdd by remember { mutableStateOf<FreePreset?>(null) }
+    var presetFailed by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<Pair<String, String>?>(null) }
     val visibility by com.androidharness.appp.data.ModelVisibility.get(LocalContext.current).state.collectAsStateWithLifecycle()
     val selection = rememberProviderSelection()
     val visibleProviders = providers.filter { (it.enabled || showDisabled || query.isNotBlank() || selection.selecting && it.id in selection.ids) &&
         ProviderModelSearch.providerMatches(it, catalogs[it.id].orEmpty(), query) }
     val visibleIds = visibleProviders.map { it.id }
+
+    fun openPreset(preset: FreePreset) {
+        val existing = providers.firstOrNull { it.baseUrl.equals(preset.baseUrl, ignoreCase = true) }
+        if (existing != null) { showModelsFor = existing.id; return }
+        if (!preset.requiresKey && preset.directAdd) {
+            scope.launch {
+                try {
+                    val created = container.providers.add(
+                        preset.providerName, preset.type, preset.baseUrl, preset.defaultModels.first(), "",
+                    )
+                    container.settings.setActiveSelection(created.id, null)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { presetFailed = true }
+            }
+        } else {
+            editing = null
+            presetToAdd = preset
+            showDialog = true
+        }
+    }
+
+    fun testProvider(provider: ProviderConfig) {
+        scope.launch {
+            if (FreePresets.isAutoRouter(provider)) {
+                val routes = FreePresets.autoRoutes(container.providers.providers.first())
+                testResult = provider.name to if (routes.isEmpty())
+                    "No connected free provider yet. Add one below."
+                else "Routes to ${routes.size} free provider(s): " + routes.take(4).joinToString { it.name }
+                return@launch
+            }
+            val key = provider.effectiveApiKey(container.providers.apiKey(provider.id))
+            when (val result = withContext(Dispatchers.IO) { ModelCatalog.listModels(provider, key) }) {
+                is ModelCatalog.Result.Models -> {
+                    container.providers.saveCatalog(provider.id, result.models)
+                    testResult = provider.name to "Connected · ${result.latencyMs} ms · ${result.models.size} models"
+                }
+                is ModelCatalog.Result.Failed -> testResult = provider.name to result.message
+            }
+        }
+    }
 
     Scaffold(
         containerColor = scheme.surface,
@@ -92,6 +142,7 @@ fun ProvidersScreen(
                     FilledTonalButton(
                         onClick = {
                             editing = null
+                            presetToAdd = null
                             showDialog = true
                         },
                         shape = RoundedCornerShape(16.dp),
@@ -103,6 +154,30 @@ fun ProvidersScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.settings_providers_add))
                     }
+                }
+                item {
+                    Text("Free providers", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                    FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FreePresets.all.filter { it.requiresKey || it.directAdd }.forEach { preset ->
+                            val present = providers.any { it.baseUrl.equals(preset.baseUrl, ignoreCase = true) }
+                            AssistChip(
+                                onClick = { openPreset(preset) },
+                                label = {
+                                    Text(
+                                        when {
+                                            present -> "${preset.label} · added"
+                                            preset.isAutoRouter -> "${preset.label} · auto"
+                                            else -> "${preset.label} · ${QuotaGroups.mechanismLabel(preset.mechanism)}"
+                                        }
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    Text("Each preset keeps its own quota group (hourly, daily, 5h/7d); keyed presets open the key step. Auto routes to your connected free providers.",
+                        style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp))
                 }
                 item {
                     OutlinedTextField(value = query, onValueChange = { query = it },
@@ -141,6 +216,7 @@ fun ProvidersScreen(
                         onControls = if (com.androidharness.appp.local.LocalModelCatalog.isLocal(provider.id)) null else {
                             { controlsFor = provider; showControls = true }
                         },
+                        onTest = { testProvider(provider) },
                         onEdit = {
                             editing = provider
                             showDialog = true
@@ -197,7 +273,7 @@ fun ProvidersScreen(
         ProviderSheet(
             existing = editing,
             apiKeys = container.providers::apiKeys,
-            onDismiss = { showDialog = false },
+            onDismiss = { showDialog = false; presetToAdd = null },
             onSave = { name, type, baseUrl, model, apiKey, headers ->
                 scope.launch {
                     try {
@@ -220,10 +296,12 @@ fun ProvidersScreen(
                             )
                         }
                         showDialog = false
+                        presetToAdd = null
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (_: Exception) { saveFailed = true }
                 }
             },
+            preset = presetToAdd,
         )
     }
 
@@ -232,6 +310,21 @@ fun ProvidersScreen(
         text = { Text(stringResource(R.string.provider_save_failed)) },
         confirmButton = { TextButton(onClick = { saveFailed = false }) { Text(stringResource(android.R.string.ok)) } },
     )
+
+    if (presetFailed) AlertDialog(
+        onDismissRequest = { presetFailed = false },
+        text = { Text(stringResource(R.string.provider_save_failed)) },
+        confirmButton = { TextButton(onClick = { presetFailed = false }) { Text(stringResource(android.R.string.ok)) } },
+    )
+
+    testResult?.let { (name, message) ->
+        AlertDialog(
+            onDismissRequest = { testResult = null },
+            title = { Text(name) },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { testResult = null }) { Text(stringResource(android.R.string.ok)) } },
+        )
+    }
 
     if (showModelsFor != null || showAllModels) {
         ModelPickerSheet(
@@ -261,6 +354,7 @@ fun ProvidersScreen(
                 val provider = providers.firstOrNull { it.id == providerId }
                 when {
                     provider == null -> uiContext.getString(R.string.ui_unknown_provider)
+                    FreePresets.isAutoRouter(provider) -> null
                     else -> when (
                         val result = com.androidharness.appp.llm.ModelCatalog.listModels(
                             provider,

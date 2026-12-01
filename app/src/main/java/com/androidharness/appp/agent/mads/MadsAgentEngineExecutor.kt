@@ -46,6 +46,13 @@ class MadsAgentEngineExecutor(
 ) {
     fun executor(): suspend (MadsAssignment) -> MadsAgentResult = { assignment -> execute(assignment) }
 
+    /** Tool activity keeps the real agent identity (PM / worker) instead of a generic label. */
+    private suspend fun forward(event: AgentEvent) = when (event) {
+        is AgentEvent.ToolStarted -> eventSink(event.copy(actor = assignment.agent.displayName))
+        is AgentEvent.ToolFinished -> eventSink(event.copy(actor = assignment.agent.displayName))
+        else -> eventSink(event)
+    }
+
     suspend fun execute(assignment: MadsAssignment): MadsAgentResult {
         val descriptor = registry.require(assignment.agent)
         val resolution = MadsModelResolver.resolve(
@@ -98,7 +105,7 @@ class MadsAgentEngineExecutor(
                 subagentRuns = subagentRuns,
                 repoMapEnabled = repoMapEnabled,
             ).collect { event ->
-                eventSink(event)
+                forward(event)
                 when (event) {
                     is AgentEvent.Text -> streamed.append(event.delta)
                     is AgentEvent.AssistantCommitted -> finalAnswer = event.message.text

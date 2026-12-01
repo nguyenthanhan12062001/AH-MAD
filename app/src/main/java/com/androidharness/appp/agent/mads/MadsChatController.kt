@@ -6,6 +6,7 @@ import com.androidharness.appp.agent.AgentEvent
 import com.androidharness.appp.agent.PermissionMode
 import com.androidharness.appp.agent.ThinkingLevel
 import com.androidharness.appp.core.ChatMessage
+import com.androidharness.appp.core.GenerationMetadata
 import com.androidharness.appp.core.ImageRef
 import com.androidharness.appp.core.Role
 import com.androidharness.appp.llm.ProviderConfig
@@ -48,6 +49,25 @@ class MadsChatController(
         val catalogs = container.providers.catalogs.first()
         val availableModelsByProvider = catalogs.mapValues { (_, entries) -> entries.map { it.id } }
 
+        // The auto router is a virtual entry: resolve it once so every agent
+        // (and the PM's final answer) runs on a real free provider.
+        val router = com.androidharness.appp.llm.FreePresets.isAutoRouter(activeProvider)
+        val routed = if (router) com.androidharness.appp.llm.FreePresets.autoRoutes(providers).firstOrNull() else null
+        if (router && routed == null) {
+            container.sessions.addMessage(
+                sessionId,
+                ChatMessage(role = Role.ASSISTANT, text = "Auto Free Router needs a connected free provider. Add one in Providers."),
+                turnId,
+            )
+            return null
+        }
+        val primaryProvider = routed ?: activeProvider
+        val primaryApiKey = when {
+            routed == null -> activeApiKey
+            routed.id == com.androidharness.appp.llm.HarnessProvider.ID -> container.providers.harnessApiKey(providers)
+            else -> routed.effectiveApiKey(container.providers.apiKey(routed.id))
+        }
+
         val registry = MadsAgentRegistry.fromSettings(madsSettings)
         val budget = MadsAgentBudgetManager(settings = madsSettings.tokenBudget)
         // The chat shows one approval/question prompt at a time, so agents run one
@@ -72,14 +92,14 @@ class MadsChatController(
             sessionId = sessionId,
             workspace = workspace,
             imageRefs = imageRefs,
-            availableProviders = { providers },
-            activeProvider = { activeProvider },
-            parentProvider = { activeProvider },
+            availableProviders = { providers.filterNot { com.androidharness.appp.llm.FreePresets.isAutoRouter(it) } },
+            activeProvider = { primaryProvider },
+            parentProvider = { primaryProvider },
             subagentProvider = { subagentProvider },
             availableModelsByProvider = { availableModelsByProvider },
             apiKeyFor = { provider ->
                 when {
-                    provider.id == activeProvider.id -> activeApiKey
+                    provider.id == primaryProvider.id -> primaryApiKey
                     subagentProvider != null && provider.id == subagentProvider.id ->
                         subagentApiKey ?: provider.effectiveApiKey(container.providers.apiKey(provider.id))
                     provider.id == com.androidharness.appp.llm.HarnessProvider.ID ->
@@ -175,9 +195,13 @@ class MadsChatController(
         val answer = reviewed.execution.summaryForUser.ifBlank {
             reviewed.execution.report.summaryText().ifBlank { "AH-MADS finished without a result." }
         }
+        val generation = GenerationMetadata(
+            model = reviewed.execution.finalModel.takeIf { it.isNotBlank() } ?: primaryProvider.model,
+            agent = reviewed.execution.finalAgent?.displayName,
+        )
         container.sessions.addMessage(
             sessionId,
-            ChatMessage(role = Role.ASSISTANT, text = answer),
+            ChatMessage(role = Role.ASSISTANT, text = answer, generation = generation),
             turnId,
         )
 

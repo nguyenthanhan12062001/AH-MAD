@@ -34,8 +34,8 @@ object HarnessProvider {
     /** Routing for the last successful free catalog, restored from disk on startup. */
     data class Pool(val baseUrl: String, val note: String)
 
-    private val pollinations = ModelEntry("openai-fast", note = "Pollinations · ~4 req/min per IP")
-    val fallbackModels = listOf(ModelEntry(DEFAULT_MODEL, note = KILO_NOTE), pollinations)
+    private val pollinations = ModelEntry("openai-fast", note = "Pollinations · ~4 req/min per IP", isFree = true)
+    val fallbackModels = listOf(ModelEntry(DEFAULT_MODEL, note = KILO_NOTE, isFree = true), pollinations)
     @Volatile private var availableModels = fallbackModels
     @Volatile var customModelIds: Set<String> = emptySet()
 
@@ -74,13 +74,13 @@ object HarnessProvider {
             entry["id"]?.jsonPrimitive?.contentOrNull
         }.toSet()
         val entries = ModelCatalog.parseCatalog(ProviderType.OPENAI_COMPAT, body)
-            .filter { it.id in allowed }.map { it.copy(note = KILO_NOTE) }
+            .filter { it.id in allowed }.map { it.copy(note = KILO_NOTE, isFree = true) }
         require(entries.isNotEmpty()) { "Kilo has no free models with tool support available" }
         return models(entries)
     }
 
     fun models(entries: List<ModelEntry>): List<ModelEntry> =
-        (entries.filterNot { it.id == pollinations.id }.map { it.copy(note = KILO_NOTE) } + pollinations)
+        (entries.filterNot { it.id == pollinations.id }.map { it.copy(note = KILO_NOTE, isFree = true) } + pollinations)
             .distinctBy { it.id }
 
     /**

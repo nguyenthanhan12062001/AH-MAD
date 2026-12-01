@@ -39,6 +39,8 @@ data class ModelEntry(
     /** Explicit catalog metadata only. Null means this connection did not report it. */
     val tools: Boolean? = null,
     val imageInput: Boolean? = null,
+    /** True for free-tier entries, so the picker can badge and group them separately. */
+    val isFree: Boolean = false,
 )
 
 /** Family-based thinking-capability hint for endpoints that don't report it. */
@@ -183,7 +185,8 @@ object ModelCatalog {
                     ModelEntry(id, reasoning, ctx,
                         reasoningEfforts = efforts, defaultReasoningEffort = defaultEffort,
                         reasoningReported = efforts != null,
-                        tools = reportedTools(obj), imageInput = reportedImageInput(obj))
+                        tools = reportedTools(obj), imageInput = reportedImageInput(obj),
+                        isFree = id.endsWith(":free", ignoreCase = true))
                 } ?: emptyList()
 
             ProviderType.GEMINI ->

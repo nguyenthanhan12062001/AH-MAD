@@ -109,6 +109,16 @@ fun ModelPickerSheet(
     val visibility = remember(context, modelVisibility) { modelVisibility ?: ModelVisibility.get(context) }
     val saved by shortcuts.state.collectAsStateWithLifecycle()
     val visible by visibility.state.collectAsStateWithLifecycle()
+    val quotaPrefs = remember(context) { QuotaGroupPrefs.get(context) }
+    val quotaOverrides by quotaPrefs.overrides.collectAsStateWithLifecycle()
+    val quotaResets by QuotaLive.resets.collectAsStateWithLifecycle()
+    val quotaGroups = remember(providers, catalogs, quotaResets) {
+        providers.associate { provider ->
+            provider.id to QuotaGroups.forProvider(provider).map { group ->
+                QuotaGroups.withLiveReset(group, QuotaLive.resetIso(provider.id, group.id, quotaResets))
+            }
+        }
+    }
     val directoryRevision by ModelsDev.revision.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var providerQuery by rememberSaveable { mutableStateOf("") }
@@ -158,6 +168,15 @@ fun ModelPickerSheet(
     ).filter { !thinkOnly || ModelCapabilities.of(it.model, it.provider).thinking.supported == true }.let { results ->
         if (ChatGptProtocol.isProvider(listedId) && (searching || activeCollection == "All")) results.sortedWith { a, b -> newestChatGptFirst.compare(a.model, b.model) }
         else results
+    }
+    // One section per quota mechanism: providers with different allowances never share a header.
+    val quotaSections = remember(rows, quotaGroups, quotaOverrides) {
+        val sections = LinkedHashMap<String, MutableList<ProviderModelResult>>()
+        rows.forEach { row ->
+            val group = QuotaGroups.groupOf(row.provider, row.model, quotaGroups[row.provider.id].orEmpty(), quotaOverrides)
+            sections.getOrPut("${row.provider.id}|${group?.id.orEmpty()}") { mutableListOf() }.add(row)
+        }
+        sections
     }
     LaunchedEffect(providers.map { it.id }, listedId) {
         if (listedId != null && providers.none { it.id == listedId }) listedId = null
@@ -314,18 +333,25 @@ fun ModelPickerSheet(
                             if (providers.isEmpty()) TextButton(onClick = { onDismiss(); (onAddProvider ?: onManageProviders)() }) { Text(uiContext.getString(R.string.settings_providers_add)) }
                         }
                     }
-                    items(rows, key = { "${it.provider.id.length}:${it.provider.id}:${it.model.id}" }) { result ->
-                        val entry = result.model; val owner = result.provider
-                        val capabilities = remember(entry, owner, directoryRevision) { ModelCapabilities.of(entry, owner) }
-                        Box(Modifier.padding(horizontal = 12.dp)) { ModelRow(entry, owner, owner.id == chosenProviderId && entry.id == chosenModelId,
-                            !visible.includes(owner.id, entry.id),
-                            ctxLabel(entry.contextTokens ?: ModelsDev.entry(ModelsDev.providerKeyFor(owner.baseUrl), entry.id)?.contextTokens),
-                            if (!result.available) uiContext.getString(R.string.ui_unavailable_refresh_or_choose_another_model) else entry.note,
-                            modelScopeEnabled && result.available, result.shortcut in saved.favourites,
-                            onFavourite = { shortcuts.toggle(result.shortcut) },
-                            onClick = { focusManager.clearFocus(); pendingProvider = owner.id; pendingModel = entry.id },
-                            capabilities = capabilities, current = owner.id == activeProviderId && entry.id == effective,
-                            onDelete = if (entry.custom) ({ onDeleteCustomModel(owner.id, entry.id) }) else null) }
+                    quotaSections.forEach { (sectionKey, sectionRows) ->
+                        val group = sectionRows.firstNotNullOfOrNull { row ->
+                            QuotaGroups.groupOf(row.provider, row.model, quotaGroups[row.provider.id].orEmpty(), quotaOverrides)
+                        }
+                        if (group != null) item(key = "quota-header-$sectionKey") { QuotaGroupHeader(group) }
+                        items(sectionRows, key = { "${it.provider.id.length}:${it.provider.id}:${it.model.id}" }) { result ->
+                            val entry = result.model; val owner = result.provider
+                            val capabilities = remember(entry, owner, directoryRevision) { ModelCapabilities.of(entry, owner) }
+                            Box(Modifier.padding(horizontal = 12.dp)) { ModelRow(entry, owner, owner.id == chosenProviderId && entry.id == chosenModelId,
+                                !visible.includes(owner.id, entry.id),
+                                ctxLabel(entry.contextTokens ?: ModelsDev.entry(ModelsDev.providerKeyFor(owner.baseUrl), entry.id)?.contextTokens),
+                                if (!result.available) uiContext.getString(R.string.ui_unavailable_refresh_or_choose_another_model) else entry.note,
+                                modelScopeEnabled && result.available, result.shortcut in saved.favourites,
+                                onFavourite = { shortcuts.toggle(result.shortcut) },
+                                onClick = { focusManager.clearFocus(); pendingProvider = owner.id; pendingModel = entry.id },
+                                capabilities = capabilities, current = owner.id == activeProviderId && entry.id == effective,
+                                onDelete = if (entry.custom) ({ onDeleteCustomModel(owner.id, entry.id) }) else null,
+                                free = QuotaGroups.isFree(owner, entry)) }
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -421,7 +447,7 @@ private fun ProviderChoiceRow(name: String, detail: String, selected: Boolean, o
 private fun ModelRow(
     entry: ModelEntry, provider: ProviderConfig, selected: Boolean, hidden: Boolean, context: String?,
     note: String?, enabled: Boolean, favourite: Boolean, onFavourite: () -> Unit, onClick: () -> Unit,
-    capabilities: ModelCapabilities, current: Boolean, onDelete: (() -> Unit)?,
+    capabilities: ModelCapabilities, current: Boolean, onDelete: (() -> Unit)?, free: Boolean = false,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     val scheme = MaterialTheme.colorScheme
@@ -439,7 +465,11 @@ private fun ModelRow(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 ModelProviderMark(provider.name, 28.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(entry.displayName ?: entry.id, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(entry.displayName ?: entry.id, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (free) FreeBadge()
+                    }
                     Text(listOfNotNull(provider.name, if (current) uiContext.getString(R.string.ui_current) else null, if (hidden) uiContext.getString(R.string.ui_hidden) else null, if (entry.custom) uiContext.getString(R.string.ui_custom) else null, context).joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
                     if (!provider.enabled) Text(uiContext.getString(R.string.ui_disabled_enable_and_use), style = MaterialTheme.typography.labelSmall, color = scheme.primary)
@@ -488,13 +518,66 @@ private fun ModelProviderMark(name: String, size: Dp) {
 }
 
 @Composable
+private fun FreeBadge() {
+    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text("FREE", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuotaGroupHeader(group: QuotaGroup) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(group.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = scheme.onSurface)
+            Surface(shape = RoundedCornerShape(6.dp), color = scheme.surfaceContainerHigh) {
+                Text(QuotaGroups.mechanismLabel(group.mechanism), style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+        }
+        if (group.hasWindows) Text(
+            group.windows.joinToString("  ·  ") { QuotaGroups.windowText(it) },
+            style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant,
+        )
+        if (group.description.isNotBlank()) Text(group.description, style = MaterialTheme.typography.labelSmall,
+            color = scheme.onSurfaceVariant.copy(alpha = 0.8f))
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ModelDetailsDialog(entry: ModelEntry, provider: ProviderConfig, onDismiss: () -> Unit) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val revision by ModelsDev.revision.collectAsStateWithLifecycle()
     val capabilities = remember(entry, provider, revision) { ModelCapabilities.of(entry, provider) }
+    val quotaPrefs = remember(context) { QuotaGroupPrefs.get(context) }
+    val quotaOverrides by quotaPrefs.overrides.collectAsStateWithLifecycle()
+    val quotaGroups = remember(provider) { QuotaGroups.forProvider(provider) }
+    val currentGroup = QuotaGroups.groupOf(provider, entry, quotaGroups, quotaOverrides)
     AlertDialog(onDismissRequest = onDismiss, title = { Text(entry.displayName ?: entry.id) }, text = {
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(provider.name, style = MaterialTheme.typography.bodyMedium)
+            if (quotaGroups.size > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Quota group", style = MaterialTheme.typography.labelLarge)
+                    Text("Limits are tracked per mechanism. Override only when this model is grouped wrong.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        quotaGroups.forEach { group ->
+                            FilterChip(
+                                selected = currentGroup?.id == group.id,
+                                onClick = { quotaPrefs.setGroup(provider.id, QuotaGroups.modelKey(entry.id), group.id) },
+                                label = { Text(group.title) },
+                            )
+                        }
+                    }
+                }
+            }
             listOf(uiContext.getString(R.string.ui_thinking_2) to capabilities.thinking, uiContext.getString(R.string.ui_tools) to capabilities.tools, uiContext.getString(R.string.ui_images) to capabilities.images).forEach { (label, value) ->
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(label, style = MaterialTheme.typography.labelLarge)

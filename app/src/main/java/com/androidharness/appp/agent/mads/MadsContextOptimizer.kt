@@ -62,19 +62,38 @@ object MadsContextOptimizer {
             .distinct()
 
     /** Compact brief for the PM's final answer: what happened, not the full transcripts. */
-    fun pmSynthesisBrief(request: String, results: List<MadsAgentResult>, verdict: MadsReviewVerdict?): String = buildString {
+    fun pmSynthesisBrief(
+        request: String,
+        results: List<MadsAgentResult>,
+        verdict: MadsReviewVerdict?,
+        status: String? = null,
+        stoppedReason: String? = null,
+    ): String = buildString {
         appendLine("User request:")
         appendLine(pruneContext(request, 2_000))
         appendLine()
         appendLine("Agent results:")
         reusablePriorResults(results, 8).forEach { appendLine(it) }
+        val failed = results.filter {
+            it.status == MadsAgentResultStatus.FAILED || it.status == MadsAgentResultStatus.FAIL ||
+                it.status == MadsAgentResultStatus.NEEDS_REVISION || it.status == MadsAgentResultStatus.UNVERIFIED
+        }
+        if (failed.isNotEmpty()) {
+            appendLine()
+            appendLine("Unresolved agents (still answer the user; do not pretend these finished):")
+            failed.take(6).forEach { appendLine("- ${it.agent.displayName} ${it.status.name}: ${pruneContext(it.summaryForPm, DEFAULT_PM_SUMMARY_CHARS)}") }
+        }
         verdict?.let {
             appendLine()
             appendLine("Reviewer verdict: ${it.status.name}")
             it.reasons.take(6).forEach { reason -> appendLine("- $reason") }
         }
+        status?.let { appendLine(); appendLine("Execution status: $it") }
+        stoppedReason?.let { appendLine("Stopped: ${pruneContext(it, 400)}") }
         appendLine()
         append("Answer the user directly in their language. Summarize completed work, files changed, ")
-        append("verification, and anything unresolved. Do not mention private reasoning.")
+        append("verification, and anything unresolved. Never claim an agent finished if it FAILED or is UNVERIFIED. ")
+        append("Only you answer the user; reuse these results, do not re-run agents, and do not recount other agents' tokens. ")
+        append("Do not mention private reasoning.")
     }
 }

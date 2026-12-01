@@ -397,6 +397,9 @@ class AppContainer(val appContext: Context) {
                         else config.effectiveApiKey(providers.apiKey(config.id))
                     }
                 },
+                keyOptional = { config ->
+                    com.androidharness.appp.llm.FreePresets.match(config)?.requiresKey == false
+                },
                 destination = { config ->
                     if (config.id == com.androidharness.appp.llm.HarnessProvider.ID)
                         com.androidharness.appp.llm.HarnessProvider.pool[config.model]?.baseUrl ?: config.baseUrl

@@ -83,6 +83,11 @@ In Chat, the presentation choice above means the clearest layout for a phone rea
     /** Header label: Chat shows the model name without the catalog's provider prefix. */
     fun modelLabel(model: String?): String? = model?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
 
+    /** Identity shown under a final answer: the producing agent, falling back to the model. */
+    fun answerIdentity(message: com.androidharness.appp.core.ChatMessage): String? =
+        message.generation.agent.takeIf { it.isNotBlank() }
+            ?: message.generation.model?.let { modelLabel(it) ?: it }
+
     /** Chat prompt guidance for the header's research depth control. */
     fun researchDepthPrompt(depth: com.androidharness.appp.data.SearchDepth): String {
         val base = when (depth) {

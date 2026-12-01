@@ -36,6 +36,8 @@ class FallbackProvider(
     private val factory: (ProviderConfig) -> LlmProvider,
     private val resolve: suspend (FallbackTarget) -> ProviderConfig?,
     private val keyFor: suspend (ProviderConfig) -> String,
+    /** Keyless public endpoints (Kilo, Pollinations) are usable with no credential at all. */
+    private val keyOptional: (ProviderConfig) -> Boolean = { false },
     private val destination: (ProviderConfig) -> String = { it.baseUrl.trimEnd('/').lowercase() },
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     private val stallTimeoutMs: Long = com.androidharness.appp.agent.StreamRetrier.DEFAULT_STALL_TIMEOUT_MS,
@@ -77,7 +79,7 @@ class FallbackProvider(
                 return@flow
             }
             val key = apiKey
-            if (key.isBlank()) emit(StreamEvent.Failure("${current.name}: credentials are unavailable. Reconnect this provider.", retryable = false))
+            if (key.isBlank() && !keyOptional(current)) emit(StreamEvent.Failure("${current.name}: credentials are unavailable. Reconnect this provider.", retryable = false))
             else factory(current).streamChat(current, key, systemPrompt, messages, tools, options).collect { emit(it) }
             return@flow
         }
@@ -99,7 +101,7 @@ class FallbackProvider(
             var failure: StreamEvent.Failure? = null
             var cause: Throwable? = null
             val key = keyFor(current)
-            if (key.isBlank()) {
+            if (key.isBlank() && !keyOptional(current)) {
                 emit(StreamEvent.Failure("${current.name}: credentials are unavailable. Reconnect this provider.", retryable = false))
                 return@flow
             }
@@ -143,6 +145,11 @@ class FallbackProvider(
             val failed = failure ?: return@flow
             lastFailure = failed
             val kind = fallbackFailureKind(failed, cause)
+            if (kind == FallbackFailureKind.QUOTA || failed.code == 429) {
+                failed.retryAfterSeconds?.takeIf { it > 0 }?.let { seconds ->
+                    QuotaLive.record(current, current.model, System.currentTimeMillis() + seconds * 1_000)
+                }
+            }
             if (output || kind == FallbackFailureKind.TERMINAL) {
                 emit(failed.copy(retryable = false))
                 return@flow
@@ -164,7 +171,7 @@ class FallbackProvider(
                 if (target !in livePolicy.targets) continue
                 val candidate = resolve(target) ?: continue
                 if (!allowed(candidate, livePolicy)) continue
-                if (keyFor(candidate).isBlank()) continue
+                if (keyFor(candidate).isBlank() && !keyOptional(candidate)) continue
                 next = candidate
                 break
             }

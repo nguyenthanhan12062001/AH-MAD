@@ -36,17 +36,20 @@ class MadsAgentPermissionManager(
         is MadsAgentAction.CallAgent -> canOrchestrate(agent)
         is MadsAgentAction.ConsultAgent -> can(agent, MadsAgentPermission.REQUEST_CONSULT)
         is MadsAgentAction.HandoffAgent -> can(agent, MadsAgentPermission.REQUEST_HANDOFF)
-        is MadsAgentAction.RequestRevision -> can(agent, MadsAgentPermission.REQUEST_REVISION)
+        is MadsAgentAction.RequestRevision ->
+            can(agent, MadsAgentPermission.REQUEST_REVISION) && action.target == MadsAgentId.DEVELOPER
         is MadsAgentAction.GetAgentStatus -> can(agent, MadsAgentPermission.GET_AGENT_STATUS)
     }
 
     /**
      * Tools are not locked by job title. Every agent runs in ACT so it can use
      * the full registry; the existing permission mode still gates each call.
-     * PM and read-only assignments may ask for PLAN explicitly.
+     * PM is always ACT so it can orchestrate and execute as the central lead.
      */
-    fun effectiveAgentMode(agent: MadsAgentId, requested: AgentMode? = null): AgentMode =
-        requested ?: AgentMode.ACT
+    fun effectiveAgentMode(agent: MadsAgentId, requested: AgentMode? = null): AgentMode {
+        if (agent == MadsAgentId.PROJECT_MANAGER) return AgentMode.ACT
+        return requested ?: AgentMode.ACT
+    }
 
     /** App approval stays in force; MADS adds no bypass. */
     fun appRequiresApproval(permissionMode: PermissionMode, writes: Boolean): Boolean = when (permissionMode) {

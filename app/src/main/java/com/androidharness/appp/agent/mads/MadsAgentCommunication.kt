@@ -8,10 +8,10 @@ package com.androidharness.appp.agent.mads
 class MadsAgentCommunication(private val orchestrator: MadsAgentOrchestrator) {
 
     fun callAgent(from: MadsAgentId, target: MadsAgentId, taskId: String? = null, request: String): MadsAgentMessage =
-        orchestrator.message(MadsAgentAction.CallAgent(from = from, target = target, taskId = taskId, request = request))
+        orchestrator.message(MadsAgentAction.CallAgent(from = from, target = target, taskId = taskId, request = MadsContextOptimizer.pruneContext(request)))
 
     fun consultAgent(from: MadsAgentId, target: MadsAgentId, taskId: String? = null, question: String): MadsAgentMessage =
-        orchestrator.message(MadsAgentAction.ConsultAgent(from = from, target = target, taskId = taskId, question = question))
+        orchestrator.message(MadsAgentAction.ConsultAgent(from = from, target = target, taskId = taskId, question = MadsContextOptimizer.pruneContext(question)))
 
     fun handoffAgent(
         from: MadsAgentId,
@@ -19,6 +19,8 @@ class MadsAgentCommunication(private val orchestrator: MadsAgentOrchestrator) {
         taskId: String? = null,
         task: String,
         contextSummary: String,
+        artifacts: List<String> = emptyList(),
+        status: String = "",
     ): MadsAgentMessage =
         orchestrator.message(
             MadsAgentAction.HandoffAgent(
@@ -27,6 +29,8 @@ class MadsAgentCommunication(private val orchestrator: MadsAgentOrchestrator) {
                 taskId = taskId,
                 task = task,
                 contextSummary = MadsContextOptimizer.pruneContext(contextSummary),
+                artifacts = artifacts.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+                status = status,
             ),
         )
 
@@ -37,14 +41,13 @@ class MadsAgentCommunication(private val orchestrator: MadsAgentOrchestrator) {
         reason: String,
         requiredChanges: String = "",
     ): MadsAgentMessage =
-        orchestrator.message(
-            MadsAgentAction.RequestRevision(
-                from = from,
-                target = target,
-                taskId = taskId,
-                reason = reason,
-                requiredChanges = requiredChanges,
-            ),
+        // Routes through orchestrator.requestRevision so maxRevisionRounds is enforced on every path.
+        orchestrator.requestRevision(
+            taskId = taskId.orEmpty(),
+            reason = reason,
+            requiredChanges = requiredChanges,
+            from = from,
+            target = target,
         )
 
     fun getAgentStatus(from: MadsAgentId, target: MadsAgentId? = null, taskId: String? = null): MadsAgentStatusSnapshot {

@@ -63,6 +63,7 @@ import com.androidharness.appp.R
 import com.androidharness.appp.llm.ModelCatalog
 import com.androidharness.appp.llm.ModelEntry
 import com.androidharness.appp.llm.ModelsDev
+import com.androidharness.appp.llm.FreePreset
 import com.androidharness.appp.llm.ProviderConfig
 import com.androidharness.appp.llm.ProviderApiKey
 import com.androidharness.appp.llm.ProviderKeyPool
@@ -129,6 +130,7 @@ fun ProviderSheet(
     apiKeys: (String) -> ProviderKeyPool,
     onDismiss: () -> Unit,
     onSave: (name: String, type: ProviderType, baseUrl: String, model: String, apiKeys: ProviderKeyPool, headers: List<com.androidharness.appp.llm.ProviderHeader>) -> Unit,
+    preset: FreePreset? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState,
@@ -140,6 +142,7 @@ fun ProviderSheet(
             apiKeys = apiKeys,
             onDismiss = onDismiss,
             onSave = onSave,
+            preset = preset,
         )
     }
 }
@@ -152,6 +155,7 @@ internal fun ProviderSheetContent(
     apiKeys: (String) -> ProviderKeyPool,
     onDismiss: () -> Unit,
     onSave: (name: String, type: ProviderType, baseUrl: String, model: String, apiKeys: ProviderKeyPool, headers: List<com.androidharness.appp.llm.ProviderHeader>) -> Unit,
+    preset: FreePreset? = null,
 ) {
     val uiContext = androidx.compose.ui.platform.LocalContext.current
     SecureDialogEffect()
@@ -163,16 +167,23 @@ internal fun ProviderSheetContent(
             it.type == config.type && it.baseUrl.equals(config.baseUrl, ignoreCase = true)
         }
 
-    var brand by remember { mutableStateOf(existing?.let(::matchBrand)) }
+    val presetConfig = preset?.let {
+        ProviderConfig(it.id, it.providerName, it.type, it.baseUrl, it.defaultModels.firstOrNull().orEmpty())
+    }
+    val presetBrand = presetConfig?.let(::matchBrand)
+    var brand by remember { mutableStateOf(existing?.let(::matchBrand) ?: presetBrand) }
     var devChoice by remember { mutableStateOf<ModelsDev.ProviderInfo?>(null) }
-    var isCustom by remember { mutableStateOf(existing != null && brand == null) }
-    var type by remember { mutableStateOf(existing?.type ?: ProviderType.OPENAI_COMPAT) }
-    var baseUrl by remember { mutableStateOf(existing?.baseUrl ?: ProviderType.OPENAI_COMPAT.defaultBaseUrl) }
+    var isCustom by remember { mutableStateOf((existing != null || preset != null) && brand == null) }
+    var type by remember { mutableStateOf(preset?.type ?: existing?.type ?: ProviderType.OPENAI_COMPAT) }
+    var baseUrl by remember { mutableStateOf(preset?.baseUrl ?: existing?.baseUrl ?: ProviderType.OPENAI_COMPAT.defaultBaseUrl) }
 
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var model by remember { mutableStateOf(existing?.model ?: "") }
-    var keyPool by remember(existing?.id) {
-        mutableStateOf(if (existing == null) ProviderKeyPool(listOf(ProviderApiKey(value = ""))) else ProviderKeyPool())
+    var name by remember { mutableStateOf(preset?.providerName ?: existing?.name ?: "") }
+    var model by remember { mutableStateOf(preset?.defaultModels?.firstOrNull() ?: existing?.model ?: "") }
+    var keyPool by remember(existing?.id, preset?.id) {
+        mutableStateOf(
+            if (existing == null && (preset == null || preset.requiresKey)) ProviderKeyPool(listOf(ProviderApiKey(value = "")))
+            else ProviderKeyPool()
+        )
     }
     var keysLoaded by remember(existing?.id) { mutableStateOf(existing == null) }
     var keysLoadFailed by remember(existing?.id) { mutableStateOf(false) }
@@ -193,13 +204,14 @@ internal fun ProviderSheetContent(
     var providerQuery by remember { mutableStateOf("") }
     var modelQuery by remember { mutableStateOf("") }
 
-    // Editing skips the provider pick; adding starts there.
-    var step by remember { mutableStateOf(if (existing == null) AddStep.PROVIDER else AddStep.KEY) }
+    // Editing skips the provider pick; adding starts there. A preset already picked the provider.
+    var step by remember { mutableStateOf(if (existing == null && preset == null) AddStep.PROVIDER else AddStep.KEY) }
 
     // ---- Catalog ------------------------------------------------------------
     var entries by remember { mutableStateOf<List<ModelEntry>?>(null) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var fetching by remember { mutableStateOf(false) }
+    var fetchLatencyMs by remember { mutableStateOf<Long?>(null) }
     var catalogSyncing by remember { mutableStateOf(false) }
 
     // Reactive directory: updates when a background catalog refresh lands,
@@ -229,8 +241,14 @@ internal fun ProviderSheetContent(
         devChoice != null -> devChoice!!.api ?: effectiveType.defaultBaseUrl
         else -> brand?.baseUrl ?: baseUrl
     }
-    val requiresKey = if (devChoice != null) true else brand?.needsKey ?: true
-    val selectedLabel = brand?.label ?: devChoice?.name ?: uiContext.getString(R.string.settings_provider_custom_endpoint)
+    val selectedBrand = brand
+    val requiresKey = when {
+        preset != null -> preset.requiresKey
+        selectedBrand != null -> selectedBrand.needsKey
+        devChoice != null -> true
+        else -> true
+    }
+    val selectedLabel = selectedBrand?.label ?: devChoice?.name ?: preset?.label ?: uiContext.getString(R.string.settings_provider_custom_endpoint)
 
     // Offline model list from the catalog: shown instantly on step 3 when the
     // live fetch hasn't produced a list (or failed).
@@ -269,6 +287,7 @@ internal fun ProviderSheetContent(
             when (result) {
                 is ModelCatalog.Result.Models -> {
                     entries = result.models
+                    fetchLatencyMs = result.latencyMs
                     step = AddStep.MODEL
                 }
                 is ModelCatalog.Result.Failed -> fetchError = result.message
@@ -348,6 +367,7 @@ internal fun ProviderSheetContent(
                             if (model.isBlank()) model = selected.suggestedModel ?: ""
                             entries = null
                             fetchError = null
+                            fetchLatencyMs = null
                             step = AddStep.KEY
                         },
                         onSelectDev = { info ->
@@ -358,6 +378,7 @@ internal fun ProviderSheetContent(
                             baseUrl = info.api ?: type.defaultBaseUrl
                             entries = null
                             fetchError = null
+                            fetchLatencyMs = null
                             step = AddStep.KEY
                         },
                         onSelectCustom = {
@@ -366,6 +387,7 @@ internal fun ProviderSheetContent(
                             isCustom = true
                             entries = null
                             fetchError = null
+                            fetchLatencyMs = null
                             step = AddStep.KEY
                         },
                     )
@@ -488,6 +510,10 @@ internal fun ProviderSheetContent(
                         label = selectedLabel,
                         subtitle = stringResource(R.string.settings_provider_choose_model),
                     )
+                    fetchLatencyMs?.let { ms ->
+                        Text("Connected · $ms ms · ${entries?.size ?: 0} models",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = modelQuery,

@@ -502,16 +502,36 @@ class RunManager(
             previous.cancel()
             previous.join()
         }
-        val runConfig = providers.resolveHarnessConfig(config)
+        val requestedConfig = providers.resolveHarnessConfig(config)
+        // Auto Free Router: a virtual picker entry that resolves to the first
+        // connected free provider; the rest of the chain becomes this run's
+        // fallback policy, so an exhausted group hands off on its own.
+        val router = com.androidharness.appp.llm.FreePresets.isAutoRouter(requestedConfig)
+        val autoRoutes = if (router) com.androidharness.appp.llm.FreePresets.autoRoutes(providers.providers.first())
+            .filter { route ->
+                route.id == com.androidharness.appp.llm.HarnessProvider.ID && providers.harnessApiKey().isNotBlank() ||
+                    route.effectiveApiKey(providers.apiKey(route.id)).isNotBlank() ||
+                    com.androidharness.appp.llm.FreePresets.match(route)?.requiresKey == false
+            }
+        else emptyList()
+        check(!router || autoRoutes.isNotEmpty()) {
+            "Auto Free Router needs a connected free provider. Add one in Providers."
+        }
+        val runConfig = autoRoutes.firstOrNull() ?: requestedConfig
+        val runKey = when {
+            runConfig.id == requestedConfig.id -> apiKey
+            runConfig.id == com.androidharness.appp.llm.HarnessProvider.ID -> providers.harnessApiKey()
+            else -> runConfig.effectiveApiKey(providers.apiKey(runConfig.id))
+        }
         val reasoningPrefs = settings.settings.first()
         val customLevels = if (reasoningPrefs.sameModelAcrossChats && com.androidharness.appp.data.ConversationConfig.decode(sessions.session(sid)?.conversationJson).agent == null) reasoningPrefs.customThinkingLevels else
             com.androidharness.appp.data.ChatModelSelection.decode(sessions.session(sid)?.modelSelectionJson)?.customThinkingLevels.orEmpty()
-        check(allowModelFallback || runConfig.model == config.model) {
+        check(allowModelFallback || runConfig.model == config.model || autoRoutes.isNotEmpty()) {
             "This chat's model is no longer available. Choose another model in the picker."
         }
         val conversation = com.androidharness.appp.data.ConversationConfig.decode(sessions.session(sid)?.conversationJson)
         // A llama.cpp server holds only what it was started with, whatever the settings say.
-        val serverContext = com.androidharness.appp.llm.ServerContext.tokens(runConfig, apiKey)
+        val serverContext = com.androidharness.appp.llm.ServerContext.tokens(runConfig, runKey)
         val catalogContext = providers.catalogs.first()[runConfig.id]?.firstOrNull { it.id == runConfig.model }?.contextTokens
         // A gateway can serve a model with less than its own window; its rejection told us how much.
         val learnedContext = reasoningPrefs.learnedContextLimits[TextFileWrites.modelKey(runConfig.id, runConfig.model)]
@@ -628,7 +648,9 @@ class RunManager(
         // Enter try/finally even if a stop lands before the worker is scheduled.
         val fallback = com.androidharness.appp.llm.FallbackRun(record.fallbackPrimary) {
             val chat = controls.flow(sid).value
-            com.androidharness.appp.llm.effectiveFallback(settings.settings.first().fallbackPolicy, chat.fallbackMode, chat.fallbackOverride)
+            val configured = com.androidharness.appp.llm.effectiveFallback(settings.settings.first().fallbackPolicy, chat.fallbackMode, chat.fallbackOverride)
+            if (autoRoutes.isEmpty()) configured
+            else com.androidharness.appp.llm.FreePresets.autoPolicy(autoRoutes, runConfig.id) ?: configured
         }
         val job = appScope.launch(budget + RecoveryLedger(recoveryMessages) + fallback, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             var promptJob: Job? = null
@@ -668,7 +690,7 @@ class RunManager(
                 // One catalog fetch per run serves every task `model` override;
                 // a provider that cannot list models just refuses overrides.
                 val modelResolver = SubagentModelResolver {
-                    when (val r = com.androidharness.appp.llm.ModelCatalog.listModels(runConfig, apiKey)) {
+                    when (val r = com.androidharness.appp.llm.ModelCatalog.listModels(runConfig, runKey)) {
                         is com.androidharness.appp.llm.ModelCatalog.Result.Models -> {
                             if (runConfig.id == com.androidharness.appp.llm.HarnessProvider.ID)
                                 providers.saveCatalog(runConfig.id, r.models)
@@ -688,7 +710,7 @@ class RunManager(
                     sessionId = sid,
                     turnId = turnId,
                     config = runConfig,
-                    apiKey = apiKey,
+                    apiKey = runKey,
                     history = history,
                     // Live read: flipping the permission mode mid-run applies
                     // from the very next tool call, not the next message.
@@ -847,7 +869,7 @@ class RunManager(
                             val continuing = action is RunFollowUps.Action.Continue
                             if (continuing) TaskBudget(saved.limits, saved.usedTokens, saved.usedCost, saved.elapsedMs).check()
                             val prompt = (action as? RunFollowUps.Action.Send)?.prompt
-                            startRunLocked(sid, prompt?.text.orEmpty(), emptyList(), saved.provider ?: runConfig, apiKey,
+                            startRunLocked(sid, prompt?.text.orEmpty(), emptyList(), saved.provider ?: runConfig, runKey,
                                 settings.settings.first().permissionMode, mode, maxOutputTokens,
                                 maxContextTokens, thinking, maxIterations, workspaceOverride = runWorkspace,
                                 notifyOnFinish = notifyOnFinish, resume = continuing, queuedPromptId = prompt?.id,
@@ -861,8 +883,8 @@ class RunManager(
                         }
                     }
                 } }
-                if (checkGoal) continueGoal(sid, ended.runId, turnId, runConfig, apiKey, contextLimit, notifyOnFinish) { prompt ->
-                    startRunLocked(sid, prompt, emptyList(), controls.flow(sid).value.provider ?: runConfig, apiKey,
+                if (checkGoal) continueGoal(sid, ended.runId, turnId, runConfig, runKey, contextLimit, notifyOnFinish) { prompt ->
+                    startRunLocked(sid, prompt, emptyList(), controls.flow(sid).value.provider ?: runConfig, runKey,
                         settings.settings.first().permissionMode, mode, maxOutputTokens,
                         maxContextTokens, thinking, maxIterations, workspaceOverride = runWorkspace,
                         notifyOnFinish = notifyOnFinish, followUpRunId = ended.runId,
@@ -1005,7 +1027,8 @@ class RunManager(
                 live.update {
                     it.copy(
                         runningCalls = it.runningCalls + event.call,
-                        currentToolAction = describeToolCall(event.call),
+                        currentToolAction = (event.actor.takeIf { it.isNotBlank() }?.let { "$it: " } ?: "") +
+                            describeToolCall(event.call),
                         codeDrafts = if (preview == null) it.codeDrafts else
                             it.codeDrafts.filterValues { draft -> draft.stage != CodeDraftStage.SAVED && draft.stage != CodeDraftStage.FAILED } - event.call.id +
                                 (event.call.id to preview.copy(stage = CodeDraftStage.WRITING)),
