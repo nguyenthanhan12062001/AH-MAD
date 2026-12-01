@@ -108,7 +108,7 @@ class FallbackProviderTest {
             withContext(FallbackRun { chain }) {
                 val requests = mutableListOf<String>()
                 val provider = FallbackProvider({ raw { cfg, _, _ -> requests += cfg.model; if (cfg.model == a.model) listOf(quota) else listOf(StreamEvent.Done()) } },
-                    { target -> if (target.providerId == b.id) b else same }, { "key" }, destination, sleep = {})
+                    { target -> if (target.providerId == b.id) b else same }, { "key" }, { false }, destination, sleep = {})
                 val result = events(provider)
                 if (destination(same) == destination(a)) assertEquals(listOf(a.model, same.model), requests)
                 else { assertEquals(listOf(a.model), requests); assertTrue(result.last() is StreamEvent.Failure) }
