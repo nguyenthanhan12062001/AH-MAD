@@ -1341,4 +1341,5 @@
     <string name="goal_set">"ตั้งเป้าหมายแล้ว เอเจนต์จะทำต่อจนกว่าการตรวจจะบอกว่าเสร็จ สูงสุด %1$d เทิร์น แตะแถบเป้าหมายเหนือช่องข้อความเพื่อติดตาม"</string>
     <string name="goal_cleared">"ลบเป้าหมายแล้ว"</string>
     <string name="goal_none">"ไม่มีเป้าหมายในแชทนี้ พิมพ์ /goal และสิ่งที่หมายถึงเสร็จ เช่น /goal การทดสอบทั้งหมดผ่าน"</string>
+<string name="settings_anchor_mads_multi_agent">Multi-Agent Settings</string>
 </resources>
