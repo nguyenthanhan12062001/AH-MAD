@@ -267,10 +267,17 @@ private fun ChatScreenContent(
             while (madsEvents.size > 50) madsEvents.removeAt(madsEvents.lastIndex)
         }
     }
+    val madsWorkspaceDisplayPath by produceState<String?>(null, state.sessionId, viewModel.container.workspace) {
+        value = state.sessionId?.let { sid ->
+            try { viewModel.container.workspace.forSession(sid).displayPath }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+    }
     val madsActivityUi = if (madsSession != null && madsSession == state.sessionId) {
         com.androidharness.appp.ui.chat.components.MadsAgentActivityPresentation.uiState(
             madsActivities, madsEvents.toList(),
-            workspaceDisplayPath = state.sessionId?.let { viewModel.container.workspace.forSession(it).displayPath },
+            workspaceDisplayPath = madsWorkspaceDisplayPath,
         )
     } else null
     val globalSettings by viewModel.container.settings.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
