@@ -286,7 +286,7 @@ class MadsProjectManager(
         val base = route.requestedAgents.filter { it != MadsAgentId.PROJECT_MANAGER }
         val required = base.toMutableList()
         if (request.needsArchitectureChange && MadsAgentId.ARCHITECT !in required) required += MadsAgentId.ARCHITECT
-        if (request.requiresReviewer && MadsAgentId.CODE_REVIEWER !in required) required += MadsAgentId.CODE_REVIEWER
+        if (request.requiresReviewer == true && MadsAgentId.CODE_REVIEWER !in required) required += MadsAgentId.CODE_REVIEWER
         return (listOf(MadsAgentId.PROJECT_MANAGER) + required).distinct()
     }
 
