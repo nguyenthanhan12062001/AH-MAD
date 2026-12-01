@@ -1406,4 +1406,5 @@
     <string name="goal_set">"تم تعيين الهدف. يستمر الوكيل حتى تقول مراجعة إنه انتهى، حتى %1$d جولة. اضغط شريط الهدف فوق مربع الرسالة لمتابعته."</string>
     <string name="goal_cleared">"تم مسح الهدف."</string>
     <string name="goal_none">"لا هدف في هذه الدردشة. اكتب /goal وما يعنيه الانتهاء، مثل /goal نجاح كل الاختبارات."</string>
+<string name="settings_anchor_mads_multi_agent">Multi-Agent Settings</string>
 </resources>
