@@ -60,7 +60,7 @@ class HarnessProviderTest {
         HarnessProvider.restoreModels(HarnessProvider.models(listOf(fresh)))
         assertFalse(HarnessProvider.isPooled("retired:free"))
         assertEquals("new-free", HarnessProvider.sanitize("retired:free"))
-        assertEquals(fresh.copy(note = HarnessProvider.KILO_NOTE), HarnessProvider.pooledModels.first())
+        assertEquals(fresh.copy(note = HarnessProvider.KILO_NOTE, isFree = true), HarnessProvider.pooledModels.first())
         assertEquals(HarnessProvider.KILO_BASE_URL, HarnessProvider.pool["new-free"]?.baseUrl)
     }
 
