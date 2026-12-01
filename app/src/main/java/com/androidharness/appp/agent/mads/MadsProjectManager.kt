@@ -360,9 +360,10 @@ class MadsProjectManager(
             instructions = request.text,
             contextSummary = request.contextSummary,
             permissionMode = request.permissionMode,
-            agentMode = request.agentMode,
+            agentMode = AgentMode.ACT,
             modelBinding = orchestrator.registry.require(MadsAgentId.PROJECT_MANAGER).modelBinding,
             scopePaths = request.declaredPaths,
+            naturalChat = plan.lightweight,
         )
 
     private fun requiredAgentsFor(route: MadsRouteDecision, request: MadsPmRequest): List<MadsAgentId> {

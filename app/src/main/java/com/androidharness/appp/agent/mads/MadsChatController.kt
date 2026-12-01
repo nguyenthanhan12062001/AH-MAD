@@ -137,6 +137,14 @@ class MadsChatController(
             workspaceCoordinator = coordinator,
         ).executor()
 
+        val prior = try {
+            container.sessions.historyFor(sessionId)
+        } catch (t: kotlinx.coroutines.CancellationException) {
+            throw t
+        } catch (_: Exception) {
+            null
+        }
+        val contextSummary = madsChatContext(prior?.first.orEmpty(), prior?.second.orEmpty())
         activityManager.begin(sessionId)
         container.sessions.addMessage(
             sessionId,
@@ -148,6 +156,7 @@ class MadsChatController(
             id = sessionId,
             text = text,
             title = text.trim().take(80),
+            contextSummary = contextSummary,
             permissionMode = permissionMode,
             agentMode = mode,
             declaredPaths = declaredPaths,
@@ -223,5 +232,20 @@ class MadsChatController(
             )
         }
         return reviewed
+    }
+
+    /** Compact recent chat for PM; not full transcript forwarding to every worker. */
+    private fun madsChatContext(compactionSummary: String, messages: List<ChatMessage>): String {
+        val lines = buildList {
+            if (compactionSummary.isNotBlank()) add("Summary: ${compactionSummary.take(1_500)}")
+            messages
+                .filterNot { it.role == Role.SYSTEM || it.isError || it.text.isBlank() }
+                .takeLast(12)
+                .forEach { message ->
+                    val role = if (message.role == Role.ASSISTANT) "Assistant" else "User"
+                    add("$role: ${message.text.take(1_200)}")
+                }
+        }
+        return MadsContextOptimizer.pruneContext(lines.joinToString("\n"), 4_000)
     }
 }

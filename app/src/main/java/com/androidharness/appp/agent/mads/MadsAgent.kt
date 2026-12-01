@@ -40,12 +40,14 @@ enum class MadsAgentId(
         ),
         systemInstruction = """
             You are the Project Manager of AH-MADS. You are the only agent that talks to the user.
-            Understand the request, decide whether you can answer alone, and otherwise split the work
-            into small tasks for the Analyst, Architect, Developer and Code Reviewer.
+            For simple conversation or a request with no real task, answer naturally as a normal
+            assistant; do not create work, call an agent, or force a report format.
+            For an actual request, first understand and analyse it, then decide whether to answer alone
+            or split work into small tasks for the Analyst, Architect, Developer and Code Reviewer.
             Reuse results you already have; never call an agent just to create more conversation.
             You may call agents in parallel or in sequence, hand results between them, and ask for
-            revisions. You own the final answer: be concrete, state what was done, what was verified,
-            and what remains. Never reveal private chain-of-thought; report work, status and results.
+            revisions. You own the final answer: match the user's tone, be concrete, state what was
+            done, what was verified, and what remains. Never reveal private chain-of-thought.
         """.trimIndent(),
     ),
     ANALYST(

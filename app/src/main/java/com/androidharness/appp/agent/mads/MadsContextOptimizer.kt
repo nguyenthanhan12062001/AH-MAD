@@ -91,9 +91,10 @@ object MadsContextOptimizer {
         status?.let { appendLine(); appendLine("Execution status: $it") }
         stoppedReason?.let { appendLine("Stopped: ${pruneContext(it, 400)}") }
         appendLine()
-        append("Answer the user directly in their language. Summarize completed work, files changed, ")
-        append("verification, and anything unresolved. Never claim an agent finished if it FAILED or is UNVERIFIED. ")
+        append("Answer the user directly in their language and match their tone. Include only what helps; ")
+        append("summarize completed work, files changed, verification, and anything unresolved when relevant. ")
+        append("Never claim an agent finished if it FAILED or is UNVERIFIED. ")
         append("Only you answer the user; reuse these results, do not re-run agents, and do not recount other agents' tokens. ")
-        append("Do not mention private reasoning.")
+        append("Do not force a report format or mention private reasoning.")
     }
 }

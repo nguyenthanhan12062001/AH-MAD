@@ -25,6 +25,8 @@ data class MadsAssignment(
     /** Files this task may write; used for per-path leases, not a read restriction. */
     val scopePaths: List<String> = emptyList(),
     val revisionRound: Int = 0,
+    /** PM lightweight chat: answer naturally, no rigid worker/task shell. */
+    val naturalChat: Boolean = false,
 )
 
 enum class MadsAgentResultStatus { COMPLETED, FAILED, PASS, FAIL, NEEDS_REVISION, UNVERIFIED, CANCELLED }

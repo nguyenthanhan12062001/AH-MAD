@@ -79,7 +79,6 @@ class MadsAgentRouter(private val registry: MadsAgentRegistry = MadsAgentRegistr
         MadsRequestKind.FEATURE,
         -> listOf(MadsAgentId.ANALYST, MadsAgentId.ARCHITECT, MadsAgentId.DEVELOPER, MadsAgentId.CODE_REVIEWER)
         MadsRequestKind.COMPLEX_BUG -> listOf(MadsAgentId.ANALYST, MadsAgentId.DEVELOPER, MadsAgentId.CODE_REVIEWER)
-        MadsRequestKind.UNKNOWN -> listOf(MadsAgentId.ANALYST)
         else -> emptyList()
     }
 
@@ -90,7 +89,9 @@ class MadsAgentRouter(private val registry: MadsAgentRegistry = MadsAgentRegistr
             MadsRequestKind.FEATURE,
             MadsRequestKind.COMPLEX_BUG,
             -> true
-            MadsRequestKind.UNKNOWN -> true // conservative: ask the Analyst, never all five
+            // Plain conversation or a request with no concrete task keyword:
+            // PM answers itself; never mechanically spin up Analyst.
+            MadsRequestKind.UNKNOWN -> false
             else -> false
         }
 }
