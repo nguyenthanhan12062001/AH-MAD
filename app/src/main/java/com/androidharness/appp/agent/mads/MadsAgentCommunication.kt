@@ -1,0 +1,45 @@
+package com.androidharness.appp.agent.mads
+
+/**
+ * Phase 3 internal communication API.
+ * Only PM talks to user; these methods are agent-to-agent. Existing event
+ * system/subagent rendering receives events through MadsAgentEventBridge.
+ */
+class MadsAgentCommunication(private val orchestrator: MadsAgentOrchestrator) {
+
+    fun callAgent(from: MadsAgentId, target: MadsAgentId, taskId: String? = null, request: String): MadsAgentMessage =
+        orchestrator.message(MadsAgentAction.CallAgent(from = from, target = target, taskId = taskId, request = request))
+
+    fun consultAgent(from: MadsAgentId, target: MadsAgentId, taskId: String? = null, question: String): MadsAgentMessage =
+        orchestrator.message(MadsAgentAction.ConsultAgent(from = from, target = target, taskId = taskId, question = question))
+
+    fun handoffAgent(
+        from: MadsAgentId,
+        target: MadsAgentId,
+        taskId: String? = null,
+        task: String,
+        contextSummary: String,
+    ): MadsAgentMessage =
+        orchestrator.message(MadsAgentAction.HandoffAgent(from = from, target = target, taskId = taskId, task = task, contextSummary = contextSummary))
+
+    fun requestRevision(
+        from: MadsAgentId,
+        target: MadsAgentId = MadsAgentId.DEVELOPER,
+        taskId: String? = null,
+        reason: String,
+        requiredChanges: String = "",
+    ): MadsAgentMessage =
+        orchestrator.message(MadsAgentAction.RequestRevision(from = from, target = target, taskId = taskId, reason = reason, requiredChanges = requiredChanges))
+
+    fun getAgentStatus(from: MadsAgentId, target: MadsAgentId? = null, taskId: String? = null): MadsAgentStatusSnapshot {
+        orchestrator.message(MadsAgentAction.GetAgentStatus(from = from, target = target, taskId = taskId))
+        return MadsAgentStatusSnapshot(agents = orchestrator.directory(), requestedTarget = target, requestedBy = from, taskId = taskId)
+    }
+}
+
+data class MadsAgentStatusSnapshot(
+    val agents: List<MadsAgentDirectoryEntry>,
+    val requestedTarget: MadsAgentId?,
+    val requestedBy: MadsAgentId,
+    val taskId: String?,
+)
