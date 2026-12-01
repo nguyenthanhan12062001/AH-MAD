@@ -68,7 +68,7 @@ class MadsWorkspaceCoordinator(
         val requester = MadsLeaseRef(agent, taskId)
         val baselines = wanted.associateWith { hashOf(workspace, it) }
         val deadline = clockMs() + timeoutMs
-        fun dropWaiters(mine: List<Pair<String, CompletableDeferred<Unit>>>) {
+        suspend fun dropWaiters(mine: List<Pair<String, CompletableDeferred<Unit>>>) {
             guard.withLock {
                 mine.forEach { (path, waiter) ->
                     waiters[path]?.let { list ->

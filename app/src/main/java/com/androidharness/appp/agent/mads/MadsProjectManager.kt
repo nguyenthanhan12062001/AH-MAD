@@ -158,7 +158,7 @@ class MadsProjectManager(
                 break
             }
             results += batchResults
-            remaining.removeAll { task -> batch.any { it.taskId == task.id } }
+            remaining.removeAll { task -> batch.any { it.id == task.id } }
         }
 
         val reviewerResult = results.lastOrNull { it.agent == MadsAgentId.CODE_REVIEWER }
