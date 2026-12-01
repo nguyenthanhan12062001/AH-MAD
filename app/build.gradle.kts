@@ -325,7 +325,7 @@ if (hasNdk) androidComponents.onVariants { variant ->
     val strip = fileTree("$sdk/ndk/$pinnedNdk/toolchains/llvm/prebuilt") { include("*/bin/llvm-strip", "*/bin/llvm-strip.exe") }.singleFile
     val prepare = tasks.register<PrepareGpuRuntime>("prepareGpuRuntime$capital") {
         dependsOn(tasks.matching { it.name == "externalNativeBuild$capital" })
-        nativeDirectory.set(layout.buildDirectory.dir("generated/gpuNative"))"))
+        nativeDirectory.set(layout.buildDirectory.dir("generated/gpuNative"))
         providers.gradleProperty("gpuRuntimePackages").orNull?.let { externalPackages.set(file(it)) }
         stripTool.set(strip)
         assetDirectory.set(layout.buildDirectory.dir("generated/gpuDelivery/${variant.name}/assets"))
