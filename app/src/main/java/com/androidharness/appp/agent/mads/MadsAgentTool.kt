@@ -62,7 +62,7 @@ class MadsAgentTool(
         val files = args["files"]?.jsonArray
             ?.mapNotNull { it.jsonPrimitive.content?.trim()?.takeIf(String::isNotBlank) }
             .orEmpty()
-        val revisionRound = args["revision_round"]?.jsonPrimitive?.intOrNull ?: 0
+        val revisionRound = args["revision_round"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
 
         val result = delegate(
             MadsDelegateRequest(
