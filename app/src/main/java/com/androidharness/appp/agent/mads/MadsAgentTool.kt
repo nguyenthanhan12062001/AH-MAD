@@ -48,7 +48,7 @@ class MadsAgentTool(
     override val isReadOnly = true
 
     override suspend fun execute(args: kotlinx.serialization.json.JsonObject, ctx: ToolContext): ToolResult {
-        val rawAgent = args["agent"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val rawAgent = args["agent"]?.jsonPrimitive?.content?.trim().orEmpty()
         val agent = parseAgent(rawAgent)
         if (agent == null) {
             return ToolResult(false, "Unknown MADS agent: $rawAgent. Use ANALYST, ARCHITECT, DEVELOPER or CODE_REVIEWER.")
@@ -56,11 +56,11 @@ class MadsAgentTool(
         if (agent == MadsAgentId.PROJECT_MANAGER) {
             return ToolResult(false, "PM cannot delegate to itself. Answer the user directly.")
         }
-        val task = args["task"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val task = args["task"]?.jsonPrimitive?.content?.trim().orEmpty()
         if (task.isBlank()) return ToolResult(false, "mads_delegate requires a task.")
-        val context = args["context"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val context = args["context"]?.jsonPrimitive?.content.orEmpty()
         val files = args["files"]?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank) }
+            ?.mapNotNull { it.jsonPrimitive.content?.trim()?.takeIf(String::isNotBlank) }
             .orEmpty()
         val revisionRound = args["revision_round"]?.jsonPrimitive?.intOrNull ?: 0
 
