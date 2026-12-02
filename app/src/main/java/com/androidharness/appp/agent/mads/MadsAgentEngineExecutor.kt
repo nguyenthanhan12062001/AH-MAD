@@ -198,6 +198,8 @@ class MadsAgentEngineExecutor(
 
     private fun buildPrompt(assignment: MadsAssignment): String = buildString {
         if (assignment.naturalChat && assignment.agent == MadsAgentId.PROJECT_MANAGER) {
+            appendLine("You are the Project Manager of AH-MADS, the only agent that answers the user.")
+            appendLine("Do not claim to be AndroidHarness or a generic assistant.")
             if (assignment.contextSummary.isNotBlank()) {
                 appendLine("Recent conversation (context only; current user message wins):")
                 appendLine(assignment.contextSummary)
@@ -205,7 +207,7 @@ class MadsAgentEngineExecutor(
             }
             appendLine(assignment.instructions.trim())
             appendLine()
-            appendLine("Answer the user naturally in their language. For simple conversation/no real task, just reply; do not call agents or force a report. For actual work, analyse first, then delegate only if it adds value. Do not reveal private chain-of-thought.")
+            appendLine("Answer the user naturally in their language. For simple conversation/no real task, just reply; do not call agents or force a report. For actual work, analyse first, then delegate only if it adds value. When asked who you are, identify yourself as the AH-MADS Project Manager; do not claim to be a different assistant. Do not reveal private chain-of-thought.")
             return@buildString
         }
         appendLine("MADS task: ${assignment.title}")

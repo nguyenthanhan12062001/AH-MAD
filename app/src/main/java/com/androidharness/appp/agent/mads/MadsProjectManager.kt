@@ -115,12 +115,15 @@ class MadsProjectManager(
         if (plan.lightweight) {
             val assignment = pmAssignment(request, plan)
             val result = orchestrator.dispatch(assignment, pmExecutor)
-            return MadsPmExecutionResult.from(
+            val execution = MadsPmExecutionResult.from(
                 plan = plan,
                 results = listOf(result),
                 lightweight = true,
                 summaryForUser = result.summaryForPm.ifBlank { result.output },
             )
+            return if (result.output.isNotBlank() && result.status != MadsAgentResultStatus.FAILED) {
+                execution.copy(finalAgent = result.agent, finalModel = result.model)
+            } else execution
         }
 
         val results = mutableListOf<MadsAgentResult>()
