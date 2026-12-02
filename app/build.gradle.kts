@@ -91,6 +91,12 @@ android {
                 storeFile = stableDebugKey
             }
         }
+        create("release") {
+            storeFile = rootProject.file("release.keystore")
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: "android"
+        }
     }
 
     buildTypes {
