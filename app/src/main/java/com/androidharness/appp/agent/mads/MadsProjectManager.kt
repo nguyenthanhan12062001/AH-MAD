@@ -185,7 +185,14 @@ class MadsProjectManager(
         request: MadsPmRequest,
         pmExecutor: suspend (MadsAssignment) -> MadsAgentResult,
         executor: suspend (MadsAssignment) -> MadsAgentResult,
+        /** PM model drives the workflow via mads_delegate instead of the keyword planner. */
+        modelDriven: Boolean = false,
+        workerResults: () -> List<MadsAgentResult> = { emptyList() },
+        revisionRounds: () -> Int = { 0 },
     ): MadsReviewedExecutionResult {
+        if (modelDriven) {
+            return runModelDriven(request, pmExecutor, workerResults, revisionRounds)
+        }
         val initial = run(request, pmExecutor, executor)
         val plan = initial.plan
         val allResults = initial.results.toMutableList()
@@ -290,6 +297,64 @@ class MadsProjectManager(
             revisionResults = revisionResults.toList(),
             stoppedReason = stoppedReason,
         )
+    }
+
+    /** PM model decides the workflow and calls workers through mads_delegate. */
+    private suspend fun runModelDriven(
+        request: MadsPmRequest,
+        pmExecutor: suspend (MadsAssignment) -> MadsAgentResult,
+        workerResults: () -> List<MadsAgentResult>,
+        revisionRounds: () -> Int,
+    ): MadsReviewedExecutionResult {
+        val plan = plan(request)
+        val pmAssignment = pmAssignment(request, plan).copy(
+            title = "Analyse and answer",
+            instructions = pmModelDrivenBrief(request),
+            contextSummary = request.contextSummary,
+            agentMode = AgentMode.ACT,
+            naturalChat = false,
+        )
+        val pmResult = orchestrator.dispatch(pmAssignment, pmExecutor)
+        val workers = workerResults()
+        val results = listOf(pmResult) + workers
+        val answer = pmResult.output.takeIf { it.isNotBlank() && pmResult.status != MadsAgentResultStatus.FAILED }
+        val execution = MadsPmExecutionResult.from(
+            plan = plan,
+            results = results,
+            lightweight = workers.isEmpty(),
+            summaryForUser = answer ?: pmResult.summaryForPm.ifBlank { pmResult.output },
+            revisionRequested = workers.any { it.revisionRound > 0 },
+            stoppedReason = if (answer == null) "PM could not produce the final answer" else null,
+        ).copy(finalAgent = pmResult.agent, finalModel = pmResult.model)
+        val reviewerResults = workers.filter { it.agent == MadsAgentId.CODE_REVIEWER }
+        val verdict = reviewerResults.lastOrNull()?.let { MadsReviewer.verdictFor(it) }
+            ?: MadsReviewVerdict(MadsReviewStatus.UNVERIFIED, listOf("Reviewer was not called"))
+        return MadsReviewedExecutionResult(
+            execution = execution,
+            verdict = verdict,
+            revisionRound = revisionRounds(),
+            reviewerResults = reviewerResults,
+            revisionResults = workers.filter { it.agent == MadsAgentId.DEVELOPER && it.revisionRound > 0 },
+            stoppedReason = execution.stoppedReason,
+        )
+    }
+
+    private fun pmModelDrivenBrief(request: MadsPmRequest): String = buildString {
+        appendLine("User request:")
+        appendLine(MadsContextOptimizer.pruneContext(request.text, 2_000))
+        if (request.contextSummary.isNotBlank()) {
+            appendLine()
+            appendLine("Recent conversation (context only; current request wins):")
+            appendLine(MadsContextOptimizer.pruneContext(request.contextSummary, 3_000))
+        }
+        appendLine()
+        appendLine("First analyse the request. For simple chat or a request with no real task, answer directly and do not call mads_delegate.")
+        appendLine("For real work, call mads_delegate with agent=ANALYST or ARCHITECT to investigate/design, then agent=DEVELOPER to implement.")
+        appendLine("When code changed, call agent=CODE_REVIEWER and require exactly one verdict: PASS, FAIL, NEEDS REVISION or UNVERIFIED.")
+        appendLine("If the verdict blocks the work, call DEVELOPER again with revision_round=1 and the required changes, then re-review.")
+        appendLine("Reuse worker results; never repeat the same task. Report real files, verification and unresolved issues. Do not reveal private chain-of-thought.")
+        appendLine()
+        append("Answer the user yourself in their language, matching their tone. Only you talk to the user.")
     }
 
     /** PM writes the final user answer from compact results, not full transcripts. */

@@ -43,6 +43,8 @@ class MadsAgentEngineExecutor(
     private val registry: MadsAgentRegistry = MadsAgentRegistry.Default,
     private val activity: MadsAgentActivityManager? = null,
     private val workspaceCoordinator: MadsWorkspaceCoordinator? = null,
+    /** PM-only tool handler; worker assignments never receive it. */
+    private val delegate: MadsDelegateHandler? = null,
 ) {
     fun executor(): suspend (MadsAssignment) -> MadsAgentResult = { assignment -> execute(assignment) }
 
@@ -104,6 +106,9 @@ class MadsAgentEngineExecutor(
                 durableEvent = durableEvent,
                 subagentRuns = subagentRuns,
                 repoMapEnabled = repoMapEnabled,
+                extraTools = if (assignment.agent == MadsAgentId.PROJECT_MANAGER && delegate != null) {
+                    listOf(MadsAgentTool(delegate))
+                } else emptyList(),
             ).collect { event ->
                 forward(event, assignment)
                 when (event) {

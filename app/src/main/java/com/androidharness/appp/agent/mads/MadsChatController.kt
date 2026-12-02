@@ -87,7 +87,9 @@ class MadsChatController(
             workspace = workspace,
         )
         val pm = MadsProjectManager(orchestrator)
-        val executor = MadsAgentEngineExecutor(
+        lateinit var delegation: MadsDelegation
+        val delegate: MadsDelegateHandler = { request -> delegation.handle(request) }
+        val engineExecutor = MadsAgentEngineExecutor(
             engine = container.engine,
             sessionId = sessionId,
             workspace = workspace,
@@ -135,7 +137,16 @@ class MadsChatController(
             registry = registry,
             activity = activityManager,
             workspaceCoordinator = coordinator,
-        ).executor()
+            delegate = delegate,
+        )
+        val executor = engineExecutor.executor()
+        delegation = MadsDelegation(
+            orchestrator = orchestrator,
+            execute = executor,
+            permissionMode = permissionMode,
+            agentMode = mode,
+            declaredPaths = declaredPaths,
+        )
 
         val prior = try {
             container.sessions.historyFor(sessionId)
@@ -180,6 +191,9 @@ class MadsChatController(
                         request = request,
                         pmExecutor = executor,
                         executor = executor,
+                        modelDriven = true,
+                        workerResults = delegation::snapshot,
+                        revisionRounds = delegation::revisionRounds,
                     )
                 } finally {
                     bridge.cancel()
